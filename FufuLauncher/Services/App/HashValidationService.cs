@@ -1,4 +1,4 @@
-﻿/*
+/*
 Copyright (c) FufuLauncher Dev Team. All rights reserved.
 Licensed under the MIT License.
 */
@@ -37,6 +37,12 @@ public class HashValidationService
             string expectedCaptureAppHash = hashLines[1].Trim();
 
             string captureAppPath = Path.Combine(baseDirectory, "CaptureApp.exe");
+
+            // 离线便携版未附带 CaptureApp.exe，且 hash.txt 第二行为空时跳过该项校验，避免启动时误报“组件被修改”。
+            if (string.IsNullOrEmpty(expectedCaptureAppHash) && !File.Exists(captureAppPath))
+            {
+                return;
+            }
 
             bool captureAppValid = await VerifyFileHashAsync(captureAppPath, expectedCaptureAppHash);
 

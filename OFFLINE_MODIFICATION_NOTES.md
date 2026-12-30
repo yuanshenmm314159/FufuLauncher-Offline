@@ -46,6 +46,7 @@
 | `Services/CodeSigning/CodeSigningTrustService.cs` 信任包同步（certificate.fu1.fun） | `SyncFromEndpointAsync` 直接返回 `Ok=false, Message=官方服务已停运`；两处 HTTP 请求注释 |
 | `Views/Windows/UpdateNotificationWindow.xaml.cs` 更新公告窗口 / 启动更新器 | 公告加载直接显示停运、不发请求；`LaunchUpdaterAsync` 直接提示并返回 false |
 | `ViewModels/Settings/SettingsViewModel.Updates.cs` 检查更新/预览/回滚 | `LaunchUpdater` 不启动 UpdateFufuLauncher.exe，直接 InfoBar 提示停运 |
+| `Services/App/HashValidationService.cs` 启动哈希校验 | 未附带 `CaptureApp.exe` 且 `hash.txt` 第二行为空时跳过 CaptureApp 校验，避免便携包启动时误报“组件被修改” |
 
 ## 三、独立自更新器 `UpdateFufuLauncher`
 
@@ -73,7 +74,7 @@
 
 ## 六、验证与构建提示
 
-- 修改文件：主程序/解决方案共 31 个文件（1 个新增 helper + 30 个修改），自更新器 1 个文件，注入模块 1 个文件。
+- 修改文件：主程序/解决方案共 32 个文件（1 个新增 helper + 31 个修改），自更新器 1 个文件，注入模块 1 个文件。
 - 当前执行环境为 Linux，没有 Windows / WinUI 3 构建链，**尚未编译验证**；代码中大量“提前 return 后保留原逻辑”的写法会产生 CS0162（不可达代码）等**警告**，不影响编译（项目未开启 TreatWarningsAsErrors）。
 - 建议在 Windows + Visual Studio 2022（含 Windows App SDK / WinUI 模板与 C++ 工具集）中：
   1. 打开 `FufuLauncher_1.7.3.1_offline/FufuLauncher.sln`，还原 NuGet 后先 `Build` 检查是否有残留编译错误；

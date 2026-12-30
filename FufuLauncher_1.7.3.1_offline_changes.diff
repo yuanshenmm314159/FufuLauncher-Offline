@@ -150,6 +150,28 @@ diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLau
      }
  
      private static HttpRequestMessage CreateJsonRequest(HttpMethod method, string absoluteOrRelativeUrl, string jsonPayload)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/HashValidationService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/HashValidationService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/HashValidationService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/HashValidationService.cs	2026-12-30 13:33:12.232205000 +0800
+@@ -1,4 +1,4 @@
+-﻿/*
++/*
+ Copyright (c) FufuLauncher Dev Team. All rights reserved.
+ Licensed under the MIT License.
+ */
+@@ -38,6 +38,12 @@
+ 
+             string captureAppPath = Path.Combine(baseDirectory, "CaptureApp.exe");
+ 
++            // 离线便携版未附带 CaptureApp.exe，且 hash.txt 第二行为空时跳过该项校验，避免启动时误报“组件被修改”。
++            if (string.IsNullOrEmpty(expectedCaptureAppHash) && !File.Exists(captureAppPath))
++            {
++                return;
++            }
++
+             bool captureAppValid = await VerifyFileHashAsync(captureAppPath, expectedCaptureAppHash);
+ 
+             if (!captureAppValid)
 diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/UpdateService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/UpdateService.cs
 --- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/UpdateService.cs	2026-12-30 10:29:26.000000000 +0800
 +++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/UpdateService.cs	2026-12-30 12:56:43.709087000 +0800
