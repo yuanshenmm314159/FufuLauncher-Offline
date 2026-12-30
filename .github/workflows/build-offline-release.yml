@@ -1,0 +1,166 @@
+name: Build Offline Windows Release
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build FufuLauncher
+        run: dotnet build FufuLauncher\FufuLauncher.csproj -c Release /p:Platform=x64
+
+      - name: Locate FufuLauncher Output
+        id: get-output-dir
+        shell: pwsh
+        run: |
+          $dirs = Get-ChildItem -Path "FufuLauncher\bin" -Recurse -Directory -ErrorAction SilentlyContinue |
+            Where-Object {
+              $_.FullName -match "Release" -and
+              $_.FullName -match "net8\.0-windows" -and
+              (Test-Path (Join-Path $_.FullName "FufuLauncher.exe"))
+            }
+          $fufuOutputDir = $dirs | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $fufuOutputDir) {
+            Write-Host "FufuLauncher.exe output directory not found. Listing FufuLauncher\\bin:"
+            if (Test-Path "FufuLauncher\bin") {
+              Get-ChildItem -Path "FufuLauncher\bin" -Recurse -Depth 6 | Select-Object -ExpandProperty FullName
+            }
+            exit 1
+          }
+          "OUTPUT_DIR=$($fufuOutputDir.FullName)" >> $env:GITHUB_ENV
+          Write-Host "OUTPUT_DIR=$($fufuOutputDir.FullName)"
+
+      - name: Publish UpdateFufuLauncher
+        run: dotnet publish UpdateFufuLauncher\UpdateFufuLauncher.csproj -c Release /p:Platform=x64 -f net8.0-windows -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:DeleteExistingFiles=true -o PublishOutput
+
+      - name: Build UnlockerIsland Projects
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repo = Join-Path $env:GITHUB_WORKSPACE "FufuLauncher.UnlockerIsland_Repo"
+          $core = Join-Path $repo "FufuLauncher.UnlockerIsland\FufuLauncher.UnlockerIsland.vcxproj"
+          $launcher = Join-Path $repo "Launcher\Launcher.vcxproj"
+          $launcher2 = Join-Path $repo "Launcher_2\Launcher_2.vcxproj"
+
+          Write-Host "=== Building Core DLL (default toolset) ==="
+          msbuild $core /p:Configuration=Release /p:Platform=x64 /m
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "=== Default toolset failed, retrying Core DLL with v143 ==="
+            msbuild $core /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          Write-Host "=== Building Launcher.dll ==="
+          msbuild $launcher /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Write-Host "=== Building Launcher_2.exe ==="
+          msbuild $launcher2 /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Assemble Portable Folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = $env:OUTPUT_DIR
+          if (-not $out -or -not (Test-Path $out)) { throw "OUTPUT_DIR is not set or missing" }
+
+          Copy-Item -Path "PublishOutput\*" -Destination $out -Force -Recurse
+
+          $pluginRepo = "FufuLauncher.UnlockerIsland_Repo"
+          $launcherDll = Get-ChildItem -Path $pluginRepo -Filter "Launcher.dll" -Recurse |
+            Where-Object { $_.FullName -match "x64" -and $_.FullName -match "Release" } | Select-Object -First 1
+          $launcher2Exe = Get-ChildItem -Path $pluginRepo -Filter "Launcher_2.exe" -Recurse |
+            Where-Object { $_.FullName -match "x64" -and $_.FullName -match "Release" } | Select-Object -First 1
+          $unlockerDll = Get-ChildItem -Path $pluginRepo -Filter "FufuLauncher.UnlockerIsland.dll" -Recurse |
+            Where-Object { $_.FullName -match "x64" -and $_.FullName -match "Release" } | Select-Object -First 1
+
+          if (-not $launcherDll) { throw "Launcher.dll not found" }
+          if (-not $launcher2Exe) { throw "Launcher_2.exe not found" }
+          if (-not $unlockerDll) { throw "FufuLauncher.UnlockerIsland.dll not found" }
+
+          Copy-Item -Path $launcherDll.FullName -Destination (Join-Path $out "Launcher.dll") -Force
+          Copy-Item -Path $launcher2Exe.FullName -Destination (Join-Path $out "Launcher_2.exe") -Force
+
+          $pluginOutputDir = Join-Path $out "Plugins\FuFuPlugin"
+          New-Item -ItemType Directory -Force -Path $pluginOutputDir | Out-Null
+          Copy-Item -Path $unlockerDll.FullName -Destination (Join-Path $pluginOutputDir "FufuLauncher.UnlockerIsland.dll") -Force
+
+          # Regenerate Assets\Launcher\hash.txt (line1 keep existing, line2 CaptureApp absent -> empty, line3 Launcher.dll)
+          $hashFile = Join-Path $out "Assets\Launcher\hash.txt"
+          $existingLines = @()
+          if (Test-Path $hashFile) { $existingLines = @(Get-Content -Path $hashFile -ErrorAction SilentlyContinue) }
+          $line1 = if ($existingLines.Count -gt 0) { $existingLines[0] } else { "" }
+          $line2 = ""
+          $line3 = (Get-FileHash -Path (Join-Path $out "Launcher.dll") -Algorithm SHA512).Hash.ToLowerInvariant()
+          $hashDir = Split-Path $hashFile -Parent
+          if (-not (Test-Path $hashDir)) { New-Item -ItemType Directory -Force -Path $hashDir | Out-Null }
+          Set-Content -Path $hashFile -Value @($line1, $line2, $line3) -Encoding UTF8
+
+          $tag = "offline-v1.7.3.1-build.${{ github.run_number }}"
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          $zipPath = "FufuLauncher-Offline-1.7.3.1-win-x64-portable.zip"
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Compress-Archive -Path "$out\*" -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "${hash}  ${zipPath}" | Set-Content -Path "FufuLauncher-1.7.3.1-offline-sha256.txt" -Encoding UTF8
+
+          Write-Host "Portable package created: $zipPath ($hash)"
+          Get-ChildItem -Path $zipPath | Format-List Name, Length
+
+      - name: Upload Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FufuLauncher-Offline-Portable-${{ github.run_number }}
+          path: |
+            FufuLauncher-Offline-1.7.3.1-win-x64-portable.zip
+            FufuLauncher-1.7.3.1-offline-sha256.txt
+            OFFLINE_MODIFICATION_NOTES.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: FufuLauncher 1.7.3.1 Offline Build ${{ github.run_number }}
+          body: |
+            芙芙启动器 1.7.3.1 离线修改版（GitHub Actions 云端编译）。
+
+            - 基于官方最终版源码 1.7.3.1 修改，已停用所有连接芙芙官方服务器（fufu.skin / fu1.fun）的请求。
+            - 保留米哈游 / 米游社 / HoYoLAB 及其他第三方联网功能。
+            - 入口保留，点击官方相关功能时提示“官方服务已停运”。
+            - 压缩包为 win-x64 便携版（含主程序、UpdateFufuLauncher、Launcher.dll、Launcher_2.exe 及注入插件）。
+            - 编译运行编号：${{ github.run_number }}（提交 ${{ github.sha }}）。
+
+            详细改动见 `OFFLINE_MODIFICATION_NOTES.md`。
+          files: |
+            FufuLauncher-Offline-1.7.3.1-win-x64-portable.zip
+            FufuLauncher-1.7.3.1-offline-sha256.txt
+            OFFLINE_MODIFICATION_NOTES.md
+          draft: false
+          prerelease: false

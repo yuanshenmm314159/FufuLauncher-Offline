@@ -1,0 +1,1367 @@
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Helpers/OfficialServiceStopped.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Helpers/OfficialServiceStopped.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Helpers/OfficialServiceStopped.cs	1970-01-01 07:30:00.000000000 +0730
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Helpers/OfficialServiceStopped.cs	2026-12-30 13:03:10.104342000 +0800
+@@ -0,0 +1,63 @@
++﻿/*
++Copyright (c) FufuLauncher Dev Team. All rights reserved.
++Licensed under the MIT License.
++*/
++
++using CommunityToolkit.Mvvm.Messaging;
++using FufuLauncher.Messages;
++
++namespace FufuLauncher.Helpers;
++
++/// <summary>
++/// 芙芙启动器官方服务器（fufu.skin / fu1.fun / cdn.fufu.skin / data.fufu.skin / cloud.fufu.skin /
++/// certificate.fu1.fun / image.fu1.fun / developer-application.fufu.skin / status.fu1.fun 等）已停运。
++/// 所有发往官方服务器的请求代码已注释停用，统一由此处给出“官方服务已停运”的提示文案。
++/// </summary>
++public static class OfficialServiceStopped
++{
++    public const string ZhMessage = "官方服务已停运";
++
++    public const string EnMessage = "The official FufuLauncher service has been shut down.";
++
++    private static bool IsChinese =>
++        (ResourceExtensions.CurrentCulture ?? string.Empty)
++        .StartsWith("zh", StringComparison.OrdinalIgnoreCase);
++
++    public static string Message => IsChinese ? ZhMessage : EnMessage;
++
++    public static InvalidOperationException CreateException() => new(Message);
++
++    /// <summary>
++    /// 判断 URL 是否指向已停运的芙芙官方域名（fufu.skin / fu1.fun 及其子域）。
++    /// 用于拦截用户手动输入的官方下载地址，避免再向官方服务器发起请求。
++    /// </summary>
++    public static bool IsOfficialUrl(string? url)
++    {
++        if (string.IsNullOrWhiteSpace(url)) return false;
++        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
++        var host = uri.Host;
++        return host.Equals("fufu.skin", StringComparison.OrdinalIgnoreCase)
++            || host.EndsWith(".fufu.skin", StringComparison.OrdinalIgnoreCase)
++            || host.Equals("fu1.fun", StringComparison.OrdinalIgnoreCase)
++            || host.EndsWith(".fu1.fun", StringComparison.OrdinalIgnoreCase);
++    }
++
++    /// <summary>
++    /// 在主窗口以 InfoBar 通知的形式提示“官方服务已停运”。
++    /// </summary>
++    public static void Notify(string? title = null)
++    {
++        try
++        {
++            WeakReferenceMessenger.Default.Send(new NotificationMessage(
++                title ?? (IsChinese ? ZhMessage : "Service stopped"),
++                Message,
++                NotificationType.Warning,
++                5000));
++        }
++        catch
++        {
++            // 通知发送失败不影响主流程
++        }
++    }
++}
+\ No newline at end of file
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Program.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Program.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Program.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Program.cs	2026-12-30 12:58:55.782528000 +0800
+@@ -52,6 +52,9 @@
+                 return;
+             }
+ 
++            // [官方服务已停运] Sentry 遥测上报属于芙芙官方项目（Sentry DSN 指向官方项目），已停用，不再初始化/上报。
++            // 原初始化代码保留在下方注释中：
++            /*
+             SentrySdk.Init(options =>
+             {
+                 options.Dsn = ApiEndpoints.SentryDsn;
+@@ -68,6 +71,7 @@
+                     TimeSpan.FromMilliseconds(500)
+                 ));
+             });
++            */
+ 
+             if (args.Length > 0 && string.Equals(args[0], "--elevated-inject", StringComparison.OrdinalIgnoreCase))
+             {
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/AnnouncementService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/AnnouncementService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/AnnouncementService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/AnnouncementService.cs	2026-12-30 12:56:25.879063000 +0800
+@@ -50,6 +50,12 @@
+ 
+     private async Task<string> GetAnnouncementJsonAsync()
+     {
++        // [官方服务已停运] 芙芙公告（fufu.skin / fu1.fun 的 announcement.json）已停运，跳过请求，返回空。
++        DebugLog.Info("AnnouncementService", "[AnnouncementService] 官方服务已停运，跳过公告请求");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return string.Empty;
++
++        /* [官方服务已停运] 原请求代码已注释：
+         try
+         {
+             return await _httpClient.GetStringAsync(ApiEndpoints.AnnouncementUrl);
+@@ -58,6 +64,7 @@
+         {
+             return await _httpClient.GetStringAsync(ApiEndpoints.AnnouncementFallbackUrl);
+         }
++        */
+     }
+ 
+     public async Task<string?> CheckForNewAnnouncementAsync()
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/DeveloperAuthorizationService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/DeveloperAuthorizationService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/DeveloperAuthorizationService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/DeveloperAuthorizationService.cs	2026-12-30 12:57:33.016444000 +0800
+@@ -246,7 +246,8 @@
+                 Ok = false,
+                 HttpStatusCode = 0,
+                 Code = "NETWORK_ERROR",
+-                Message = "Settings_NetworkError".GetLocalized(),
++                // [官方服务已停运] 现在唯一的网络错误来源是官方服务停运，直接给出停运提示。
++                Message = OfficialServiceStopped.Message,
+                 Authorized = false,
+                 Status = "unknown"
+             };
+@@ -438,6 +439,17 @@
+         Func<HttpRequestMessage> requestFactory,
+         bool retryOnTransientFailure)
+     {
++        // [官方服务已停运] 开发者认证 / 申请服务（developer-application.fufu.skin）已停运，跳过请求与重试，
++        // 返回“官方服务已停运”结果；上层按未授权 / 失败处理（原逻辑不变）。原请求代码保留在下方注释中。
++        DebugLog.Info("DeveloperAuthorizationService", "[DevAuth] 官方服务已停运，跳过请求");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return new RawHttpResponse
++        {
++            IsNetworkError = true,
++            NetworkErrorMessage = OfficialServiceStopped.Message
++        };
++
++        /* [官方服务已停运] 原请求代码已注释：
+         var maxRetryCount = retryOnTransientFailure ? _transientRetryDelays.Count : 0;
+         for (var attempt = 0; attempt <= maxRetryCount; attempt++)
+         {
+@@ -482,6 +494,7 @@
+             IsNetworkError = true,
+             NetworkErrorMessage = "Transient retry attempts exhausted."
+         };
++        */
+     }
+ 
+     private static HttpRequestMessage CreateJsonRequest(HttpMethod method, string absoluteOrRelativeUrl, string jsonPayload)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/UpdateService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/UpdateService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/App/UpdateService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/App/UpdateService.cs	2026-12-30 12:56:43.709087000 +0800
+@@ -241,6 +241,13 @@
+ 
+     private async Task<bool> IsServerReachableAsync()
+     {
++        // [官方服务已停运] 更新服务器（fufu.skin / fu1.fun）已停运，跳过可达性探测，直接视为不可达，
++        // 后续更新检查返回“无更新”且保持静默。原请求代码保留在下方注释中。
++        DebugLog.Info("UpdateService", "[UpdateService] 官方服务已停运，跳过更新服务器探测");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return false;
++
++        /* [官方服务已停运] 原请求代码已注释：
+         try
+         {
+             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+@@ -263,6 +270,7 @@
+         {
+             return false;
+         }
++        */
+     }
+ 
+     private async Task<string> GetWithRetryAsync(string url, int maxRetries)
+@@ -272,6 +280,12 @@
+ 
+     private async Task<string> GetWithRetryAsync(string url, string? fallbackUrl, int maxRetries)
+     {
++        // [官方服务已停运] 更新清单 / 更新公告（Update.json、Update.html 等）已停运，跳过请求与重试。
++        DebugLog.Info("UpdateService", $"[UpdateService] 官方服务已停运，跳过请求 {url}");
++        await Task.CompletedTask.ConfigureAwait(false);
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
++        /* [官方服务已停运] 原请求代码已注释：
+         Exception? lastException = null;
+ 
+         for (int i = 0; i < maxRetries; i++)
+@@ -302,6 +316,7 @@
+         }
+ 
+         throw lastException ?? new Exception("Update_AllRetriesFailed".GetLocalized());
++        */
+     }
+ 
+     private class UpdateInfo
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Background/RandomBackgroundService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Background/RandomBackgroundService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Background/RandomBackgroundService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Background/RandomBackgroundService.cs	2026-12-30 12:58:37.007525000 +0800
+@@ -232,12 +232,19 @@
+ 
+     private static async Task<(byte[]? Bytes, string? ChallengeArg)> RequestAsync(string url)
+     {
++        // [官方服务已停运] 随机壁纸来源 image.fu1.fun 已停运，跳过请求，返回空（走本地缓存 / 静态背景回退）。
++        DebugLog.Info("RandomBackgroundService", $"[RandomBackground] 官方服务已停运，跳过壁纸请求 {url}");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return (null, null);
++
+         using var request = new HttpRequestMessage(HttpMethod.Get, url);
+         var cookie = _challengeCookie;
+         if (!string.IsNullOrEmpty(cookie))
+             request.Headers.TryAddWithoutValidation("Cookie", cookie);
+ 
+-        using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
++        // [官方服务已停运] 原请求代码已注释：
++        // using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
++        using var response = new HttpResponseMessage(HttpStatusCode.Gone);
+         response.EnsureSuccessStatusCode();
+ 
+         if (response.Content.Headers.ContentLength is > MaxDownloadBytes)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/CloudSync/CloudSyncService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/CloudSync/CloudSyncService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/CloudSync/CloudSyncService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/CloudSync/CloudSyncService.cs	2026-12-30 12:58:16.262373000 +0800
+@@ -390,6 +390,17 @@
+         Func<HttpRequestMessage> requestFactory,
+         bool retryOnTransientFailure)
+     {
++        // [官方服务已停运] 云同步服务（cloud.fufu.skin）已停运，跳过请求与重试，直接返回“官方服务已停运”结果。
++        // 原请求代码保留在下方注释中。
++        DebugLog.Info("CloudSyncService", "[CloudSync] 官方服务已停运，跳过请求");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return new RawHttpResponse
++        {
++            IsNetworkError = true,
++            NetworkErrorMessage = OfficialServiceStopped.Message
++        };
++
++        /* [官方服务已停运] 原请求代码已注释：
+         var maxRetryCount = retryOnTransientFailure ? _transientRetryDelays.Count : 0;
+         for (var attempt = 0; attempt <= maxRetryCount; attempt++)
+         {
+@@ -450,6 +461,7 @@
+             IsNetworkError = true,
+             NetworkErrorMessage = "Transient retry attempts exhausted."
+         };
++        */
+     }
+ 
+     private static HttpRequestMessage CreateJsonRequest(HttpMethod method, string path, string? jsonPayload)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/CodeSigning/CodeSigningTrustService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/CodeSigning/CodeSigningTrustService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/CodeSigning/CodeSigningTrustService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/CodeSigning/CodeSigningTrustService.cs	2026-12-30 13:00:48.806487000 +0800
+@@ -682,6 +682,16 @@
+     public async Task<TrustOperationResult> SyncFromEndpointAsync(
+         string? endpoint = null, CancellationToken cancellationToken = default)
+     {
++        // [官方服务已停运] 信任包同步源（certificate.fu1.fun）已停运，跳过请求并直接返回“官方服务已停运”结果。
++        // 原同步请求代码保留在下方（其中两处 HTTP 请求已注释）。
++        DebugLog.Info("CodeSigningTrustService", "[TrustService] 官方服务已停运，跳过信任包同步");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return new TrustOperationResult
++        {
++            Ok = false,
++            Message = OfficialServiceStopped.Message
++        };
++
+         var url = (string.IsNullOrWhiteSpace(endpoint) ? SyncEndpoint : endpoint!).TrimEnd('/');
+         var pin = GetPinnedRootThumbprint();
+         if (pin == null)
+@@ -702,8 +712,10 @@
+             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+             client.DefaultRequestHeaders.UserAgent.ParseAdd("FufuLauncher-TrustSync/1.0");
+ 
+-            var indexJson = await client.GetStringAsync(ApiEndpoints.GetCertificateSyncIndexUrl(url), cancellationToken)
+-                .ConfigureAwait(false);
++            // [官方服务已停运] 原请求代码已注释：
++            // var indexJson = await client.GetStringAsync(ApiEndpoints.GetCertificateSyncIndexUrl(url), cancellationToken)
++            //     .ConfigureAwait(false);
++            var indexJson = string.Empty;
+             var index = JsonSerializer.Deserialize<TrustIndex>(indexJson,
+                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+             if (index?.Ok != true || index.Files.Count == 0)
+@@ -718,9 +730,11 @@
+                     return new TrustOperationResult { Ok = false, Message = "ModTrust_SyncIllegalFilename".GetLocalized() };
+                 }
+ 
+-                var bytes = await client.GetByteArrayAsync(ApiEndpoints.GetCertificateSyncFileUrl(url, file.Name),
+-                        cancellationToken)
+-                    .ConfigureAwait(false);
++                // [官方服务已停运] 原请求代码已注释：
++                // var bytes = await client.GetByteArrayAsync(ApiEndpoints.GetCertificateSyncFileUrl(url, file.Name),
++                //         cancellationToken)
++                //     .ConfigureAwait(false);
++                var bytes = Array.Empty<byte>();
+ 
+                 var actualHash = Convert.ToHexString(SHA256.HashData(bytes));
+                 if (!string.Equals(actualHash, file.Sha256, StringComparison.OrdinalIgnoreCase))
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/EasterEgg/EasterEggMediaCache.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/EasterEgg/EasterEggMediaCache.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/EasterEgg/EasterEggMediaCache.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/EasterEgg/EasterEggMediaCache.cs	2026-12-30 12:58:37.002529000 +0800
+@@ -82,6 +82,20 @@
+ 
+         try
+         {
++            // [官方服务已停运] 彩蛋背景视频/音乐（cdn.fufu.skin 的 BgVideo.mp4、BgMusic.wav）已停运，
++            // 跳过下载请求：本地有缓存就用缓存，没有则返回空（彩蛋页面走原有的无媒体分支）。
++            if (File.Exists(filePath))
++            {
++                DebugLog.Info("EasterEggMediaCache",
++                    $"[EasterEggMediaCache] 官方服务已停运，跳过下载，使用本地缓存 {filePath}");
++                return filePath;
++            }
++
++            DebugLog.Info("EasterEggMediaCache",
++                $"[EasterEggMediaCache] 官方服务已停运，跳过下载 {url}");
++            await Task.CompletedTask.ConfigureAwait(false);
++            return null;
++
+             Directory.CreateDirectory(CacheDirectory);
+ 
+             if (IsFreshCacheFile(filePath))
+@@ -167,9 +181,11 @@
+         CancellationToken token = timeout.Token;
+ 
+         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+-        using HttpResponseMessage response = await Client
+-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+-            .ConfigureAwait(false);
++        // [官方服务已停运] 原请求代码已注释，改为本地合成的 410 响应（不会发出任何网络请求）：
++        // using HttpResponseMessage response = await Client
++        //     .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
++        //     .ConfigureAwait(false);
++        using HttpResponseMessage response = new HttpResponseMessage(HttpStatusCode.Gone);
+         response.EnsureSuccessStatusCode();
+ 
+         long? expectedLength = response.Content.Headers.ContentLength;
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Game/ConstraintService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Game/ConstraintService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Game/ConstraintService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Game/ConstraintService.cs	2026-12-30 12:55:57.732826000 +0800
+@@ -91,7 +91,14 @@
+             try
+             {
+                 var activeStored = await _localSettings.ReadSettingAsync(ActiveSettingKey);
+-                active = activeStored != null && Convert.ToBoolean(activeStored);
++                // [官方服务已停运] 不再采信本地残留的受限状态（原来只能靠官方服务器下发 Status=false 解除，
++                // 服务器停运后会永久锁在轻量模式），这里直接视为未受限并清理残留标记。
++                // active = activeStored != null && Convert.ToBoolean(activeStored);
++                active = false;
++                if (activeStored != null && Convert.ToBoolean(activeStored))
++                {
++                    await _localSettings.SaveSettingAsync(ActiveSettingKey, false);
++                }
+ 
+                 var forcedStored = await _localSettings.ReadSettingAsync(ForcedSettingKey);
+                 forced = forcedStored != null && Convert.ToBoolean(forcedStored);
+@@ -121,7 +128,9 @@
+ 
+             if (forced && await RestoreForcedModeAsync(reinstallMainPlugin: false))
+             {
+-                _ = Task.Run(async () => await _pluginUpdateService.InstallOrUpdateMainPluginAsync());
++                // [官方服务已停运] 不再从官方 CDN 重装主插件；RestoreForcedModeAsync 内已通过
++                // LightweightPluginService.TryEnableMainPlugin() 恢复本地已有的主插件。
++                // _ = Task.Run(async () => await _pluginUpdateService.InstallOrUpdateMainPluginAsync());
+             }
+         }
+ 
+@@ -384,6 +393,13 @@
+ 
+         private static async Task<string> FetchJsonAsync(string url)
+         {
++            // [官方服务已停运] fu1.fun（constraint.json / dialog.json）已停运，跳过请求，直接返回空结果。
++            // 上层 RefreshAsync 收到 null 后保持现状（不再进入受限/解除分支）。原请求代码保留在下方注释中。
++            DebugLog.Info("ConstraintService", $"[PolicyConstraint] 官方服务已停运，跳过请求 {url}");
++            await Task.CompletedTask.ConfigureAwait(false);
++            return string.Empty;
++
++            /*
+             try
+             {
+                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
+@@ -400,6 +416,7 @@
+                 DebugLog.Info("ConstraintService", $"[PolicyConstraint] Request failed {url}: {ex.Message}");
+                 return string.Empty;
+             }
++            */
+         }
+ 
+         private static bool? ParseStatus(string json)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/LightweightPluginService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/LightweightPluginService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/LightweightPluginService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/LightweightPluginService.cs	2026-12-30 13:03:39.822051000 +0800
+@@ -319,6 +319,13 @@
+         public async Task InstallOrUpdateLitePluginAsync(IProgress<double>? progress = null,
+             Action<string>? status = null, CancellationToken cancellationToken = default)
+         {
++            // [官方服务已停运] 轻量版插件（YuanShen-UnlockerLite）的官方 CDN（cdn.fufu.skin）与官方 GitHub 仓库均已停运/删除，
++            // 不再发起任何下载请求，直接抛出“官方服务已停运”由调用方提示；本地已安装的轻量插件不受影响。
++            // 原下载、解压、安装代码保留在下方（其中 2 处 HTTP 请求已注释）。
++            DebugLog.Info("LightweightPluginService", "[LightweightMode] 官方服务已停运，跳过轻量插件在线下载");
++            await Task.CompletedTask.ConfigureAwait(false);
++            throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+             string tempZip = Path.Combine(Path.GetTempPath(), $"YuanShen-UnlockerLite_{Guid.NewGuid():N}.zip");
+             string extractDir = Path.Combine(Path.GetTempPath(), $"YuanShen-UnlockerLite_Extract_{Guid.NewGuid():N}");
+             string configBackup =
+@@ -438,7 +445,8 @@
+         private static List<string> GetStaticDownloadUrls() =>
+             new()
+             {
+-                ReleaseZipCdnUrl,
++                // [官方服务已停运] 芙芙官方 CDN（cdn.fufu.skin/dll/YuanShen-UnlockerLite.zip）已停运，不再作为下载源。
++                // ReleaseZipCdnUrl,
+                 ProxyPrefix + ReleaseZipDirectUrl,
+                 ReleaseZipDirectUrl
+             };
+@@ -467,7 +475,9 @@
+                 request.Headers.UserAgent.ParseAdd("FufuLauncher");
+                 request.Headers.Accept.ParseAdd("application/vnd.github+json");
+ 
+-                using var response = await client.SendAsync(request, timeout.Token);
++                // [官方服务已停运] 原请求代码已注释：
++                // using var response = await client.SendAsync(request, timeout.Token);
++                using var response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+                 if (!response.IsSuccessStatusCode) return null;
+ 
+                 var json = await response.Content.ReadAsStringAsync(timeout.Token);
+@@ -497,8 +507,10 @@
+         private static async Task DownloadAsync(HttpClient client, string url, string destination,
+             IProgress<double>? progress, CancellationToken cancellationToken)
+         {
+-            using var response =
+-                await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
++            // [官方服务已停运] 原请求代码已注释：
++            // using var response =
++            //     await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
++            using var response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+             response.EnsureSuccessStatusCode();
+ 
+             var totalBytes = response.Content.Headers.ContentLength ?? -1L;
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginAuditReporter.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginAuditReporter.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginAuditReporter.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginAuditReporter.cs	2026-12-30 12:58:45.769988000 +0800
+@@ -155,6 +155,11 @@
+ 
+     private async Task<bool> TrySubmitAsync(PendingReport report, CancellationToken cancellationToken)
+     {
++        // [官方服务已停运] 插件审计上报（data.fufu.skin 遥测 / 工作量证明）已停运，跳过上报。
++        DebugLog.Info("PluginAuditReporter", "[PluginAudit] 官方服务已停运，跳过插件审计上报");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return false;
++
+         var challenge = await FetchChallengeAsync(cancellationToken).ConfigureAwait(false);
+         if (challenge == null) return false;
+ 
+@@ -187,8 +192,10 @@
+         {
+             var json = JsonSerializer.Serialize(payload);
+             using var content = new StringContent(json, Encoding.UTF8, "application/json");
+-            using var response = await Http.PostAsync(ApiEndpoints.TelemetrySubmitUrl, content, cancellationToken)
+-                .ConfigureAwait(false);
++            // [官方服务已停运] 原请求代码已注释：
++            // using var response = await Http.PostAsync(ApiEndpoints.TelemetrySubmitUrl, content, cancellationToken)
++            //     .ConfigureAwait(false);
++            using var response = new HttpResponseMessage(HttpStatusCode.Gone);
+ 
+             if (response.StatusCode == HttpStatusCode.NoContent) return true;
+ 
+@@ -282,10 +289,17 @@
+ 
+     private static async Task<TelemetryChallenge?> FetchChallengeAsync(CancellationToken cancellationToken)
+     {
++        // [官方服务已停运] 遥测挑战接口（data.fufu.skin）已停运，跳过请求，返回 null。
++        DebugLog.Info("PluginAuditReporter", "[PluginAudit] 官方服务已停运，跳过遥测挑战请求");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return null;
++
+         try
+         {
+-            using var response = await Http.GetAsync(ApiEndpoints.TelemetryChallengeUrl, cancellationToken)
+-                .ConfigureAwait(false);
++            // [官方服务已停运] 原请求代码已注释：
++            // using var response = await Http.GetAsync(ApiEndpoints.TelemetryChallengeUrl, cancellationToken)
++            //     .ConfigureAwait(false);
++            using var response = new HttpResponseMessage(HttpStatusCode.Gone);
+             if (!response.IsSuccessStatusCode) return null;
+ 
+             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginConfigGuardService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginConfigGuardService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginConfigGuardService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginConfigGuardService.cs	2026-12-30 12:56:18.228812000 +0800
+@@ -32,6 +32,12 @@
+             return false;
+         }
+ 
++        // [官方服务已停运] 插件配置基线（fufu.skin/config.ini、fu1.fun/config.ini）已停运，跳过拉取；
++        // 原请求代码保留在下方（GetByteArrayAsync 一行已注释）。没有本地基线时守卫不会修改 config.ini。
++        DebugLog.Info("PluginConfigGuardService", "[PluginConfigGuard] 官方服务已停运，跳过配置基线拉取");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return false;
++
+         await FetchGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+         try
+         {
+@@ -44,7 +50,8 @@
+ 
+                 try
+                 {
+-                    var bytes = await client.GetByteArrayAsync(url, cancellationToken).ConfigureAwait(false);
++                    // [官方服务已停运] 原请求代码已注释：var bytes = await client.GetByteArrayAsync(url, cancellationToken).ConfigureAwait(false);
++                    var bytes = Array.Empty<byte>();
+                     var baseline = CreateBaseline(url, Decode(bytes));
+                     if (baseline == null)
+                     {
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginStoreService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginStoreService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginStoreService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginStoreService.cs	2026-12-30 13:06:03.057484000 +0800
+@@ -182,10 +182,15 @@
+ 
+         var url = $"{ApiEndpoints.PluginStoreListUrl}?{string.Join("&", queryParams)}";
+ 
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过请求并直接提示停运。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过插件列表请求");
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+         try
+         {
+             DebugLog.Info("PluginStoreService", $"[PluginStoreService] Fetching plugin list: {url}");
+-            var response = await _httpClient.GetStringAsync(url);
++            // [官方服务已停运] 原请求代码已注释：var response = await _httpClient.GetStringAsync(url);
++            var response = string.Empty;
+             var result = DeserializeResponse<PluginListData>(response);
+             var data = result?.Data ?? new PluginListData();
+             if (data.Plugins != null)
+@@ -223,10 +228,15 @@
+         if (!string.IsNullOrWhiteSpace(accessToken))
+             url += $"&access_token={Uri.EscapeDataString(accessToken)}";
+ 
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过请求并直接提示停运。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过插件详情请求");
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+         try
+         {
+             DebugLog.Info("PluginStoreService", $"[PluginStoreService] Fetching plugin detail: {url}");
+-            var response = await _httpClient.GetStringAsync(url);
++            // [官方服务已停运] 原请求代码已注释：var response = await _httpClient.GetStringAsync(url);
++            var response = string.Empty;
+             var result = DeserializeResponse<PluginStoreItem>(response);
+             var plugin = result?.Data;
+             if (plugin != null) NormalizePluginUrls(plugin);
+@@ -251,6 +261,10 @@
+ 
+     public async Task<List<PluginStoreCategory>> GetCategoriesAsync()
+     {
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过请求，返回空分类（列表请求会提示停运）。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过分类请求");
++        return new List<PluginStoreCategory>();
++
+         try
+         {
+             DebugLog.Info("PluginStoreService",
+@@ -259,7 +273,8 @@
+             var lang = GetCurrentLang();
+             if (!string.IsNullOrEmpty(lang))
+                 url += $"?lang={Uri.EscapeDataString(lang)}";
+-            var response = await _httpClient.GetStringAsync(url);
++            // [官方服务已停运] 原请求代码已注释：var response = await _httpClient.GetStringAsync(url);
++            var response = string.Empty;
+             var result = DeserializeResponse<CategoriesData>(response);
+             return result?.Data?.Categories ?? new List<PluginStoreCategory>();
+         }
+@@ -287,10 +302,15 @@
+         if (!string.IsNullOrWhiteSpace(accessToken))
+             url += $"&access_token={Uri.EscapeDataString(accessToken)}";
+ 
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过请求，返回空统计。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过插件统计请求");
++        return new PluginStatsData();
++
+         try
+         {
+             DebugLog.Info("PluginStoreService", $"[PluginStoreService] Fetching plugin stats: {url}");
+-            var response = await _httpClient.GetStringAsync(url);
++            // [官方服务已停运] 原请求代码已注释：var response = await _httpClient.GetStringAsync(url);
++            var response = string.Empty;
+             var result = DeserializeResponse<PluginStatsData>(response);
+             return result?.Data ?? new PluginStatsData();
+         }
+@@ -305,10 +325,15 @@
+     {
+         var url = $"{ApiEndpoints.PluginStoreLeaderboardUrl}?limit={limit}";
+ 
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过请求，返回空排行榜。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过排行榜请求");
++        return new LeaderboardData();
++
+         try
+         {
+             DebugLog.Info("PluginStoreService", $"[PluginStoreService] Fetching leaderboard: {url}");
+-            var response = await _httpClient.GetStringAsync(url);
++            // [官方服务已停运] 原请求代码已注释：var response = await _httpClient.GetStringAsync(url);
++            var response = string.Empty;
+             var result = DeserializeResponse<LeaderboardData>(response);
+             return result?.Data ?? new LeaderboardData();
+         }
+@@ -334,13 +359,18 @@
+             geetest_captcha_output = captchaOutput
+         };
+ 
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过下载令牌请求并直接提示停运。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过下载令牌请求");
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+         try
+         {
+             DebugLog.Info("PluginStoreService",
+                 $"[PluginStoreService] Requesting download token for plugin {pluginId}");
+             var json = JsonSerializer.Serialize(body, JsonOptions);
+             var content = new StringContent(json, Encoding.UTF8, "application/json");
+-            var response = await _httpClient.PostAsync(url, content);
++            // [官方服务已停运] 原请求代码已注释：var response = await _httpClient.PostAsync(url, content);
++            using var response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+             var responseBody = await response.Content.ReadAsStringAsync();
+ 
+             var result = DeserializeResponse<DownloadTokenResponse>(responseBody);
+@@ -374,13 +404,18 @@
+             access_key = accessKey
+         };
+ 
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过私密插件授权请求并直接提示停运。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过私密访问请求");
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+         try
+         {
+             DebugLog.Info("PluginStoreService",
+                 $"[PluginStoreService] Requesting private access for plugin {pluginId}");
+             var json = JsonSerializer.Serialize(body, JsonOptions);
+             var content = new StringContent(json, Encoding.UTF8, "application/json");
+-            var response = await _httpClient.PostAsync(url, content);
++            // [官方服务已停运] 原请求代码已注释：var response = await _httpClient.PostAsync(url, content);
++            using var response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+             var responseBody = await response.Content.ReadAsStringAsync();
+ 
+             var result = DeserializeResponse<PrivateAccessResponse>(responseBody);
+@@ -408,11 +443,16 @@
+     {
+         var url = AppendTokens(luaUrl, dlToken, accessToken);
+ 
++        // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运，跳过 Lua 脚本下载并直接提示停运。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过 Lua 脚本下载");
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+         try
+         {
+             DebugLog.Info("PluginStoreService", $"[PluginStoreService] Downloading Lua script: {url}");
+-            using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseContentRead);
+-            var body = await response.Content.ReadAsStringAsync();
++            // [官方服务已停运] 原请求代码已注释：using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseContentRead);
++            // var body = await response.Content.ReadAsStringAsync();
++            var body = string.Empty;
+ 
+             CheckBodyForErrorGate(body, ExtractPluginIdFromUrl(luaUrl));
+ 
+@@ -455,6 +495,10 @@
+     {
+         var url = AppendTokens(fileUrl, dlToken, accessToken);
+ 
++        // [官方服务已停运] 芙芙插件商店 / 镜像下载已停运，跳过下载并直接提示停运。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过文件下载");
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+         if (await _mirrorDownloadService.TryDownloadViaMirrorAsync(
+                 this, url, destinationPath, progress, expectedHash, cancellationToken))
+         {
+@@ -469,12 +513,18 @@
+         IProgress<DownloadProgressInfo>? progress, string? expectedHash,
+         bool checkErrorGate, CancellationToken cancellationToken)
+     {
++        // [官方服务已停运] 芙芙官方文件下载已停运，跳过下载并直接提示停运。
++        DebugLog.Info("PluginStoreService", "[PluginStoreService] 官方服务已停运，跳过核心文件下载");
++        throw new InvalidOperationException(OfficialServiceStopped.Message);
++
+         try
+         {
+             DebugLog.Info("PluginStoreService", $"[PluginStoreService] Downloading file: {url} -> {destinationPath}");
+ 
+-            using var response =
+-                await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
++            // [官方服务已停运] 原请求代码已注释：
++            // using var response =
++            //     await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
++            using var response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+ 
+             var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
+             if (contentType.Contains("json"))
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginUpdateService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginUpdateService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/Plugins/PluginUpdateService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/Plugins/PluginUpdateService.cs	2026-12-30 12:56:09.016595000 +0800
+@@ -81,6 +81,13 @@
+ 
+             try
+             {
++                // [官方服务已停运] 主插件下载源（cdn.fufu.skin / GitHub）已停运，跳过在线更新，直接沿用本地已有主插件。
++                // 原下载、解压、覆盖代码保留在下方（其中发送请求的代码已注释）。
++                logBuilder?.AppendLine("[插件更新] 官方服务已停运，跳过主插件在线更新，使用本地已有插件");
++                DebugLog.Info("PluginUpdateService", "[PluginUpdate] 官方服务已停运，跳过主插件在线更新");
++                await Task.CompletedTask.ConfigureAwait(false);
++                return false;
++
+                 string targetDir = LightweightPluginService.MainPluginDir;
+                 string configPath = Path.Combine(targetDir, "config.ini");
+ 
+@@ -92,6 +99,7 @@
+                     logBuilder?.AppendLine("[插件更新] 已备份现有预设配置");
+                 }
+ 
++                /* [官方服务已停运] 以下主插件下载请求代码已整体注释：
+                 using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(2) })
+                 {
+                     HttpResponseMessage response;
+@@ -117,6 +125,7 @@
+                         await stream.CopyToAsync(fileStream, cancellationToken);
+                     }
+                 }
++                */
+ 
+                 cancellationToken.ThrowIfCancellationRequested();
+ 
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/UID/BanCheckService.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/UID/BanCheckService.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Services/UID/BanCheckService.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Services/UID/BanCheckService.cs	2026-12-30 12:55:41.470628000 +0800
+@@ -160,6 +160,13 @@
+ 
+     private static async Task<BanStatusPayload?> FetchAsync(CancellationToken cancellationToken)
+     {
++        // [官方服务已停运] 芙芙官方服务器（fu1.fun / Unlock.json）已停运，跳过请求，直接返回“不可达”结果。
++        // 上层 CheckAsync 会按“服务器不可达”处理并放行；原请求代码保留在下方注释中，不再发送。
++        DebugLog.Info("BanCheckService", "[BanCheck] 官方服务已停运，跳过封禁检查请求");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return null;
++
++        /*
+         using var request = new HttpRequestMessage(HttpMethod.Get, ApiEndpoints.BanCheckUrl);
+         request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+ 
+@@ -172,6 +179,7 @@
+ 
+         var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+         return Parse(json);
++        */
+     }
+ 
+     private static BanStatusPayload? Parse(string json)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Common/AgreementViewModel.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Common/AgreementViewModel.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Common/AgreementViewModel.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Common/AgreementViewModel.cs	2026-12-30 12:57:04.207193000 +0800
+@@ -196,8 +196,44 @@
+                    !head.Contains("<!DOCTYPE", StringComparison.OrdinalIgnoreCase);
+         }
+ 
++        private const string LocalAgreementNoticeZh = """
++            芙芙启动器用户协议说明（本地版）
++
++            芙芙启动器官方服务器（fufu.skin / fu1.fun 等）已停运，原《用户协议》原文托管在官方服务器上，现已无法获取。
++            本启动器为基于官方最终版源码（1.7.3.1，MIT 许可）制作的离线修改版，已停用所有连接芙芙官方服务器的网络请求，仅保留游戏官方（米哈游 / 米游社）及第三方公开接口的相关功能。
++
++            使用本软件即表示您已知悉：
++            1. 本软件按“现状”提供，不对可用性、稳定性作任何明示或默示担保；
++            2. 您应自行遵守所在地区的法律法规及游戏服务条款，因使用本软件产生的任何后果由使用者自行承担；
++            3. 本软件不再包含官方服务器下发的在线授权、公告、插件商店或更新内容。
++
++            勾选“我已阅读并同意”并继续即表示您接受以上说明。
++            """;
++
++        private const string LocalAgreementNoticeEn = """
++            FufuLauncher User Agreement Notice (Local Edition)
++
++            The official FufuLauncher servers (fufu.skin / fu1.fun and related domains) have been shut down, and the original User Agreement hosted on them can no longer be fetched.
++            This launcher is an offline-modified build based on the official final source (1.7.3.1, MIT License). All network requests to FufuLauncher official servers have been disabled; only official game services (miHoYo / HoYoLAB) and third-party public APIs are kept.
++
++            By using this software you acknowledge that:
++            1. The software is provided "AS IS", without warranty of any kind, express or implied;
++            2. You are responsible for complying with your local laws and the game's terms of service, and you bear any consequences of using this software;
++            3. Online authorization, announcements, plugin store and updates from the official servers are no longer available.
++
++            Checking "I have read and agree" and continuing means you accept the above notice.
++            """;
++
+         private static async Task<string> FetchAgreementTextAsync(string url)
+         {
++            // [官方服务已停运] 用户协议原文（fufu.skin / fu1.fun 的 CN-UserAgreement.txt、EN-UserAgreement.txt）已停运，
++            // 跳过请求，改用内置的本地说明文本，保证首次启动仍能完成确认流程。原请求代码保留在下方注释中。
++            await Task.CompletedTask.ConfigureAwait(false);
++            return url.Contains("CN-", StringComparison.OrdinalIgnoreCase)
++                ? LocalAgreementNoticeZh
++                : LocalAgreementNoticeEn;
++
++            /* [官方服务已停运] 原请求代码已注释：
+             var handler = new HttpClientHandler
+             {
+                 AutomaticDecompression = System.Net.DecompressionMethods.All
+@@ -209,6 +245,7 @@
+             var bytes = await client.GetByteArrayAsync(url);
+             var text = Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+             return text.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
++            */
+         }
+ 
+         public IAsyncRelayCommand TroubleshootIconsCommand
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Common/HelpViewModel.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Common/HelpViewModel.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Common/HelpViewModel.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Common/HelpViewModel.cs	2026-12-30 13:00:00.755960000 +0800
+@@ -182,7 +182,16 @@
+         UpdateTranslateButtonState();
+         try
+         {
+-            var json = await _httpClient.GetStringAsync(ConfigUrl);
++            // [官方服务已停运] 在线帮助文档由芙芙官方服务器（fu1.fun 的 /api/docs-config、/api/docs/zh-CN）提供，已停运。
++            // 跳过请求并直接提示停运；原请求代码已注释：var json = await _httpClient.GetStringAsync(ConfigUrl);
++            DebugLog.Info("HelpViewModel", "[Help] 官方服务已停运，跳过在线帮助文档请求");
++            AllCategories.Clear();
++            CurrentTitle = OfficialServiceStopped.Message;
++            MarkdownContent = OfficialServiceStopped.Message;
++            await Task.CompletedTask.ConfigureAwait(false);
++            return;
++
++            var json = string.Empty;
+             var categories = JsonSerializer.Deserialize<List<DocCategory>>(json);
+ 
+             AllCategories.Clear();
+@@ -272,7 +281,9 @@
+                 {
+                     string filePart = string.Join("/", item.File.Split('/').Select(Uri.EscapeDataString));
+                     string requestUrl = $"{ContentBaseUrl}/{filePart}";
+-                    var response = await _httpClient.GetAsync(requestUrl);
++                    // [官方服务已停运] 原请求代码已注释：
++                    // var response = await _httpClient.GetAsync(requestUrl);
++                    using var response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+ 
+                     if (response.IsSuccessStatusCode)
+                     {
+@@ -307,7 +318,9 @@
+         {
+             string filePart = string.Join("/", item.File.Split('/').Select(Uri.EscapeDataString));
+             string requestUrl = $"{ContentBaseUrl}/{filePart}";
+-            var response = await _httpClient.GetAsync(requestUrl);
++            // [官方服务已停运] 原请求代码已注释：
++            // var response = await _httpClient.GetAsync(requestUrl);
++            using var response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+ 
+             if (response.IsSuccessStatusCode)
+             {
+@@ -336,7 +349,8 @@
+             }
+             else
+             {
+-                MarkdownContent = string.Format("Help_FetchDocHttpError_Format".GetLocalized(), response.StatusCode);
++                // [官方服务已停运] 文档不再从官方服务器获取，直接提示停运。
++                MarkdownContent = OfficialServiceStopped.Message;
+                 CurrentDate = string.Empty;
+                 _originalContent = string.Empty;
+             }
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Plugins/PluginStoreViewModel.Browsing.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Plugins/PluginStoreViewModel.Browsing.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Plugins/PluginStoreViewModel.Browsing.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Plugins/PluginStoreViewModel.Browsing.cs	2026-12-30 13:06:28.502464000 +0800
+@@ -154,7 +154,10 @@
+             DebugLog.Info("PluginStoreViewModel.Browsing", $"[PluginStoreVM] {ex.Message}");
+             HasError = true;
+             ErrorMessage = ex.Message;
+-            StatusMessage = "PluginStoreConnectionFailed".GetLocalized();
++            // [官方服务已停运] 芙芙插件商店（fu1.fun）已停运时，状态栏也直接显示“官方服务已停运”。
++            StatusMessage = ex.Message == OfficialServiceStopped.Message
++                ? OfficialServiceStopped.Message
++                : "PluginStoreConnectionFailed".GetLocalized();
+             _hasContent = false;
+             IsEmpty = Plugins.Count == 0;
+         }
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Settings/SettingsViewModel.Updates.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Settings/SettingsViewModel.Updates.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/ViewModels/Settings/SettingsViewModel.Updates.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/ViewModels/Settings/SettingsViewModel.Updates.cs	2026-12-30 13:01:31.408294000 +0800
+@@ -48,6 +48,11 @@
+ 
+     private void LaunchUpdater(bool isPreview = false, bool rollback = false)
+     {
++        // [官方服务已停运] 自更新器依赖芙芙官方服务器（fufu.skin / fu1.fun / cdn.fufu.skin），已停运，
++        // 不再启动 UpdateFufuLauncher.exe，直接给出“官方服务已停运”提示。原启动代码保留在下方（不可达）。
++        OfficialServiceStopped.Notify();
++        return;
++
+         try
+         {
+             string updaterPath = Path.Combine(AppContext.BaseDirectory, "UpdateFufuLauncher.exe");
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginPage.Download.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginPage.Download.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginPage.Download.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginPage.Download.cs	2026-12-30 13:03:10.108305000 +0800
+@@ -130,6 +130,21 @@
+         var result = await dialog.ShowAsync();
+         if (result == ContentDialogResult.Primary)
+         {
++            // [官方服务已停运] “最新版”下载源为芙芙官方 CDN（cdn.fufu.skin/dll/FuFuPlugin.zip），已停运，不再发起下载请求，
++            // 直接提示“官方服务已停运”。下方“自定义 URL”仍可用（但会在下载前拦截官方域名）。
++            if (rbCustom.IsChecked != true)
++            {
++                var stoppedDialog = new ContentDialog
++                {
++                    Title = "PluginPage_GetPluginsTitle".GetLocalized(),
++                    Content = OfficialServiceStopped.Message,
++                    CloseButtonText = "CloseBtn".GetLocalized(),
++                    XamlRoot = XamlRoot
++                };
++                await stoppedDialog.ShowAsync();
++                return;
++            }
++
+             var selectedUrl = urlLatest;
+ 
+             if (rbCustom.IsChecked == true)
+@@ -182,6 +197,13 @@
+ 
+     private async Task DownloadAndInstallPluginAsync(string proxyUrl)
+     {
++        // [官方服务已停运] 自定义下载地址若指向芙芙官方域名（fufu.skin / fu1.fun），直接提示停运，不再发请求。
++        if (OfficialServiceStopped.IsOfficialUrl(proxyUrl))
++        {
++            await ShowInstallBlockedDialogAsync(OfficialServiceStopped.Message);
++            return;
++        }
++
+         var lightweightPlugin = App.GetService<LightweightPluginService>();
+ 
+         var fileName = proxyUrl.Split('/').Last();
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginSettingsPage.FpsPlugin.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginSettingsPage.FpsPlugin.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginSettingsPage.FpsPlugin.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginSettingsPage.FpsPlugin.cs	2026-12-30 12:59:08.460924000 +0800
+@@ -79,6 +79,14 @@
+ 
+     private async Task EnforceFpsPluginDisableAsync()
+     {
++        // [官方服务已停运] 原逻辑在关闭 FPS 插件时会删除本地 Plugins\FPS\FPS.dll 并立即从芙芙插件商店重新下载。
++        // 官方服务器已停运、无法重新下载，这里直接跳过，保留本地 FPS.dll 文件（仅保持禁用状态）。
++        // 原逻辑代码保留在下方注释中。
++        DebugLog.Info("PluginSettingsPage.FpsPlugin",
++            "[FPS] 官方服务已停运，跳过关闭时的删除/重下流程，保留本地 FPS.dll");
++        await Task.CompletedTask.ConfigureAwait(false);
++        return;
++
+         _isEnforcingFpsDisable = true;
+         try
+         {
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginSettingsPage.MainPlugin.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginSettingsPage.MainPlugin.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginSettingsPage.MainPlugin.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginSettingsPage.MainPlugin.cs	2026-12-30 13:03:10.111667000 +0800
+@@ -204,13 +204,35 @@
+             return;
+         }
+ 
+-        string urlLatest = ApiEndpoints.PluginProxyUrl;
+-        await DownloadAndInstallPluginAsync(urlLatest);
++        // [官方服务已停运] 主插件最新版下载源为芙芙官方 CDN（cdn.fufu.skin/dll/FuFuPlugin.zip），已停运，不再发起请求；
++        // 直接提示“官方服务已停运”，本地已有主插件不受影响。原下载调用保留在下方（已注释）。
++        var stoppedDialog = new ContentDialog
++        {
++            Title = "Plugin_Download_Title".GetLocalized(),
++            Content = OfficialServiceStopped.Message,
++            CloseButtonText = "CloseBtn".GetLocalized(),
++            XamlRoot = XamlRoot
++        };
++        await stoppedDialog.ShowAsync();
++        return;
++        // string urlLatest = ApiEndpoints.PluginProxyUrl;
++        // await DownloadAndInstallPluginAsync(urlLatest);
+     }
+ 
+ 
+     private async Task DownloadAndInstallPluginAsync(string proxyUrl)
+     {
++        // [官方服务已停运] 主插件下载若指向芙芙官方域名（fufu.skin / fu1.fun），不再发起请求，直接提示停运。
++        if (OfficialServiceStopped.IsOfficialUrl(proxyUrl))
++        {
++            WeakReferenceMessenger.Default.Send(new NotificationMessage(
++                "Plugin_Download_Title".GetLocalized(),
++                OfficialServiceStopped.Message,
++                NotificationType.Warning,
++                5000));
++            return;
++        }
++
+         var blockReason = App.GetService<LightweightPluginService>()
+             .GetInstallBlockReason(LightweightPluginService.MainPluginFolderName, null);
+         if (blockReason != null)
+@@ -277,14 +299,18 @@
+ 
+                 try
+                 {
+-                    response = await client.GetAsync(proxyUrl, HttpCompletionOption.ResponseHeadersRead);
++                    // [官方服务已停运] 原主插件 CDN 请求（cdn.fufu.skin/dll/FuFuPlugin.zip）已注释：
++                    // response = await client.GetAsync(proxyUrl, HttpCompletionOption.ResponseHeadersRead);
++                    response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+                     if (!response.IsSuccessStatusCode) throw new Exception("Plugin_Download_MainLineFailed".GetLocalized());
+                 }
+                 catch
+                 {
+                     statusText.Text = "Plugin_Download_Fallback".GetLocalized();
+                     usedFallback = true;
+-                    response = await client.GetAsync(rawGithubUrl, HttpCompletionOption.ResponseHeadersRead);
++                    // [官方服务已停运] 原备用 GitHub 请求（FufuLauncher/FufuLauncher 仓库已删除）已注释：
++                    // response = await client.GetAsync(rawGithubUrl, HttpCompletionOption.ResponseHeadersRead);
++                    response = new HttpResponseMessage(System.Net.HttpStatusCode.Gone);
+                     if (!response.IsSuccessStatusCode) throw new Exception(string.Format("Plugin_Download_HttpFailed_Format".GetLocalized(), response.StatusCode));
+                 }
+ 
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginSettingsPage.Presets.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginSettingsPage.Presets.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginSettingsPage.Presets.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginSettingsPage.Presets.cs	2026-12-30 13:03:19.660405000 +0800
+@@ -5,6 +5,8 @@
+ 
+ using Microsoft.UI.Xaml;
+ using Microsoft.UI.Xaml.Controls;
++using CommunityToolkit.Mvvm.Messaging;
++using FufuLauncher.Messages;
+ using FufuLauncher.ViewModels;
+ using FufuLauncher.Helpers;
+ 
+@@ -154,8 +156,16 @@
+                     return;
+                 }
+ 
+-                string urlLatest = ApiEndpoints.PluginProxyUrl;
+-                await DownloadAndInstallPluginAsync(urlLatest);
++                // [官方服务已停运] 重置预设后重装主插件依赖芙芙官方 CDN（cdn.fufu.skin），已停运，不再发起下载，
++                // 直接提示停运。原下载调用保留在下方（已注释），本地已有主插件不受影响。
++                WeakReferenceMessenger.Default.Send(new NotificationMessage(
++                    "Preset_ResetAll_Title".GetLocalized(),
++                    OfficialServiceStopped.Message,
++                    NotificationType.Warning,
++                    5000));
++                return;
++                // string urlLatest = ApiEndpoints.PluginProxyUrl;
++                // await DownloadAndInstallPluginAsync(urlLatest);
+             }
+             else if (ViewModel.SelectedPluginIndex == 1)
+             {
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginStorePage.xaml.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginStorePage.xaml.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/PluginStorePage.xaml.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/PluginStorePage.xaml.cs	2026-12-30 13:00:09.376796000 +0800
+@@ -194,7 +194,11 @@
+ 
+     private async void OnUploadPluginClick(object sender, RoutedEventArgs e)
+     {
+-        await Windows.System.Launcher.LaunchUriAsync(new Uri(ApiEndpoints.DeveloperPortalUrl));
++        // [官方服务已停运] 插件开发者上传入口（fu1.fun/dev-add）已停运，不再跳转官方页面，直接提示停运。
++        // 原跳转代码已注释：
++        // await Windows.System.Launcher.LaunchUriAsync(new Uri(ApiEndpoints.DeveloperPortalUrl));
++        OfficialServiceStopped.Notify();
++        await Task.CompletedTask;
+     }
+ 
+     private void OnAddPrivatePluginClick(object sender, RoutedEventArgs e)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/SettingsPage.SecurityAuth.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/SettingsPage.SecurityAuth.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/SettingsPage.SecurityAuth.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/SettingsPage.SecurityAuth.cs	2026-12-30 12:57:33.021160000 +0800
+@@ -28,6 +28,11 @@
+ 
+     private async void OnOpenSecurityAuthClick(object sender, RoutedEventArgs e)
+     {
++        // [官方服务已停运] 开发者认证 / 申请由芙芙官方服务器（developer-application.fufu.skin）提供，已停运。
++        // 跳过联网验证与申请流程，直接提示停运；原流程代码保留在下方。
++        await ShowDevAuthMessageAsync("Settings_Notice", OfficialServiceStopped.Message);
++        return;
++
+         var authService = App.GetService<DeveloperAuthorizationService>();
+         string hwid = await Task.Run(SystemEnvironmentHelper.GetHwid);
+ 
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/SettingsPage.UpdateAnnouncement.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/SettingsPage.UpdateAnnouncement.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/SettingsPage.UpdateAnnouncement.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/SettingsPage.UpdateAnnouncement.cs	2026-12-30 13:03:19.729820000 +0800
+@@ -7,6 +7,18 @@
+ 
+ public sealed partial class SettingsPage
+ {
++    private async void OnOfficialWebsiteLinkClick(object sender, RoutedEventArgs e)
++    {
++        // [官方服务已停运] 官网（fu1.fun）已停运，点击不再打开网页，直接提示停运。
++        await ShowSafeDialogAsync(new ContentDialog
++        {
++            Title = "AboutPage_OfficialWebsite".GetLocalized(),
++            Content = OfficialServiceStopped.Message,
++            CloseButtonText = "GotItBtn".GetLocalized(),
++            XamlRoot = XamlRoot
++        });
++    }
++
+     private async void OnOpenUpdateAnnouncementClick(object sender, RoutedEventArgs e)
+     {
+         if (sender is not Button button)
+@@ -18,10 +30,11 @@
+             var updateInfoUrl = await App.GetService<IUpdateService>().GetUpdateAnnouncementUrlAsync();
+             if (string.IsNullOrWhiteSpace(updateInfoUrl))
+             {
++                // [官方服务已停运] 更新公告由官方服务器（fufu.skin）提供，已停运，直接提示停运。
+                 await ShowSafeDialogAsync(new ContentDialog
+                 {
+                     Title = "UpdateNotification_Title".GetLocalized(),
+-                    Content = "GameAnnouncement_LoadFailed".GetLocalized(),
++                    Content = OfficialServiceStopped.Message,
+                     CloseButtonText = "GotItBtn".GetLocalized(),
+                     XamlRoot = XamlRoot
+                 });
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/SettingsPage.xaml FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/SettingsPage.xaml
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Pages/SettingsPage.xaml	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Pages/SettingsPage.xaml	2026-12-30 13:03:19.725953000 +0800
+@@ -3562,8 +3562,9 @@
+                                                 <TextBlock Text="GitHub" VerticalAlignment="Center" />
+                                             </StackPanel>
+                                         </HyperlinkButton>
++                                        <!-- [官方服务已停运] 官网链接指向 fu1.fun，已停运：移除 NavigateUri 改为点击提示停运 -->
+                                         <HyperlinkButton Content="{helpers:Loc Key=AboutPage_OfficialWebsite}"
+-                                                         NavigateUri="{x:Bind constants:ApiEndpoints.ToUri(constants:ApiEndpoints.OfficialWebsiteUrl)}" />
++                                                         Click="OnOfficialWebsiteLinkClick" />
+                                         <Button Style="{StaticResource RowButtonStyle}"
+                                                 Content="{helpers:Loc Key=AboutUsBtn}"
+                                                 Click="OnOpenAboutWindowClick" />
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Windows/CloudSyncWindow.xaml.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Windows/CloudSyncWindow.xaml.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Windows/CloudSyncWindow.xaml.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Windows/CloudSyncWindow.xaml.cs	2026-12-30 12:58:16.266298000 +0800
+@@ -78,6 +78,11 @@
+ 
+     public static void ShowOrActivate(string? initialTabTag = null)
+     {
++        // [官方服务已停运] 云同步服务（cloud.fufu.skin）已停运，不再打开同步窗口，直接提示停运。
++        // 原窗口打开逻辑保留在下方（已不执行）。
++        OfficialServiceStopped.Notify();
++        return;
++
+         var window = GetOrCreateWindow(initialTabTag);
+         window.Activate();
+     }
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Windows/ServiceOverviewWebWindow.xaml.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Windows/ServiceOverviewWebWindow.xaml.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Windows/ServiceOverviewWebWindow.xaml.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Windows/ServiceOverviewWebWindow.xaml.cs	2026-12-30 13:00:05.160995000 +0800
+@@ -20,6 +20,10 @@
+ 
+     public static void ShowOrActivate()
+     {
++        // [官方服务已停运] 服务状态页（status.fu1.fun）由芙芙官方服务器提供，已停运，不再打开该页面，直接提示停运。
++        OfficialServiceStopped.Notify();
++        return;
++
+         if (_current is not null)
+         {
+             _current.Activate();
+@@ -43,7 +47,8 @@
+ 
+         SetWindowSizeAndCenter();
+ 
+-        StatusWebView.Source = new Uri(StatusUrl);
++        // [官方服务已停运] status.fu1.fun 已停运，不再加载该页面（ShowOrActivate 已提前拦截）。
++        // StatusWebView.Source = new Uri(StatusUrl);
+     }
+ 
+     private void RefreshButton_Click(object sender, RoutedEventArgs e)
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Windows/UpdateNotificationWindow.xaml.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Windows/UpdateNotificationWindow.xaml.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/FufuLauncher/Views/Windows/UpdateNotificationWindow.xaml.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/FufuLauncher/Views/Windows/UpdateNotificationWindow.xaml.cs	2026-12-30 13:03:19.665147000 +0800
+@@ -71,6 +71,17 @@
+ 
+     private async Task LoadAnnouncementAsync()
+     {
++        // [官方服务已停运] 更新公告页（fufu.skin / fu1.fun 的 Update.html）已停运，不再发起请求，直接显示停运提示。
++        // 原请求代码保留在下方（请求行已注释）。
++        StatusPanel.Visibility = Visibility.Visible;
++        AnnouncementScrollViewer.Visibility = Visibility.Collapsed;
++        LoadingRing.IsActive = false;
++        LoadingRing.Visibility = Visibility.Collapsed;
++        StatusText.Text = OfficialServiceStopped.Message;
++        RetryButton.Visibility = Visibility.Collapsed;
++        await Task.CompletedTask;
++        return;
++
+         StatusPanel.Visibility = Visibility.Visible;
+         AnnouncementScrollViewer.Visibility = Visibility.Collapsed;
+         LoadingRing.IsActive = true;
+@@ -80,7 +91,9 @@
+ 
+         try
+         {
+-            using var response = await AnnouncementClient.GetAsync(_updateInfoUrl, _loadCancellation.Token);
++            // [官方服务已停运] 原请求代码已注释：
++            // using var response = await AnnouncementClient.GetAsync(_updateInfoUrl, _loadCancellation.Token);
++            using var response = new HttpResponseMessage(HttpStatusCode.Gone);
+             response.EnsureSuccessStatusCode();
+             var html = await response.Content.ReadAsStringAsync(_loadCancellation.Token);
+             var sections = ExtractAnnouncementSections(html);
+@@ -447,6 +460,12 @@
+ 
+     private async Task<bool> LaunchUpdaterAsync(bool isPreview)
+     {
++        // [官方服务已停运] 更新器依赖芙芙官方服务器，已停运，不再启动 UpdateFufuLauncher.exe。
++        // 原启动代码保留在下方（不可达）。
++        await Task.CompletedTask;
++        OfficialServiceStopped.Notify();
++        return false;
++
+         try
+         {
+             string updaterPath = Path.Combine(AppContext.BaseDirectory, "UpdateFufuLauncher.exe");
+diff -ruN FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/UpdateFufuLauncher/MainWindow.Update.cs FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/UpdateFufuLauncher/MainWindow.Update.cs
+--- FufuLauncher_src/off_src/FufuLauncher_1.7.3.1_official_1f9e009/UpdateFufuLauncher/MainWindow.Update.cs	2026-12-30 10:29:26.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher_1.7.3.1_offline/UpdateFufuLauncher/MainWindow.Update.cs	2026-12-30 13:01:14.009535000 +0800
+@@ -37,6 +37,12 @@
+ 
+     private async void Window_Loaded(object sender, RoutedEventArgs e)
+     {
++        // [官方服务已停运] 自更新器依赖的芙芙官方服务（fufu.skin / fu1.fun 的 Update.json、cdn.fufu.skin、节点接口等）已停运，
++        // 不再发起任何更新检查或下载请求，直接提示并退出。原更新流程保留在下方（其中的网络请求已注释）。
++        MessageBox.Show("官方服务已停运，无法在线检查或下载更新。", "芙芙启动器更新", MessageBoxButton.OK, MessageBoxImage.Information);
++        Environment.Exit(0);
++        return;
++
+         try
+         {
+             SetLocalizedText(SubtitleText, "RequestingUpdateConfig");
+@@ -106,7 +112,9 @@
+     private static async Task<(ReleaseVersion Stable, ReleaseVersion? Preview)> FetchUpdateConfigAsync(
+         HttpClient client, string url, bool requirePreview)
+     {
+-        using var response = await client.GetAsync(url);
++        // [官方服务已停运] 原请求代码已注释：
++        // using var response = await client.GetAsync(url);
++        using var response = new HttpResponseMessage(HttpStatusCode.Gone);
+         response.EnsureSuccessStatusCode();
+         var content = await response.Content.ReadAsStringAsync();
+         if (!StandardJsonTokens().IsMatch(content))
+@@ -250,7 +258,9 @@
+                 using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                 request.Headers.Range = new RangeHeaderValue(0, 1);
+ 
+-                using var response = await _r2HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
++                // [官方服务已停运] 原请求代码已注释：
++                // using var response = await _r2HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
++                using var response = new HttpResponseMessage(HttpStatusCode.Gone);
+ 
+                 if ((int)response.StatusCode is >= 300 and <= 399)
+                 {
+@@ -340,7 +350,9 @@
+         try
+         {
+             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+-            var statusResponse = await _httpClient.GetStringAsync(ApiEndpoints.NodeStatusUrl, cts.Token);
++            // [官方服务已停运] 原请求代码已注释：
++            // var statusResponse = await _httpClient.GetStringAsync(ApiEndpoints.NodeStatusUrl, cts.Token);
++            var statusResponse = string.Empty;
+             var status = JObject.Parse(statusResponse);
+ 
+             if (status["download_available"]?.Value<bool>() != true)
+@@ -382,7 +394,9 @@
+         try
+         {
+             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+-            string switchResponse = await _httpClient.GetStringAsync(ApiEndpoints.NodeSwitchUrl, cts.Token);
++            // [官方服务已停运] 原请求代码已注释：
++            // string switchResponse = await _httpClient.GetStringAsync(ApiEndpoints.NodeSwitchUrl, cts.Token);
++            string switchResponse = string.Empty;
+             JObject switchJson = JObject.Parse(switchResponse);
+             return IsStatusEnabled(switchJson.GetValue("Status", StringComparison.OrdinalIgnoreCase));
+         }
+@@ -490,7 +504,9 @@
+         }
+ 
+         SetLocalizedText(SubtitleText, "FetchingGitHubTags");
+-        var tagsResponse = await _httpClient.GetStringAsync(ApiEndpoints.GithubTagsUrl);
++        // [官方服务已停运] 原请求代码已注释：
++        // var tagsResponse = await _httpClient.GetStringAsync(ApiEndpoints.GithubTagsUrl);
++        var tagsResponse = "[]";
+         JArray tags = JArray.Parse(tagsResponse);
+ 
+ 
+@@ -507,7 +523,9 @@
+         SetLocalizedText(SubtitleText, "FetchingPreviewRelease");
+         string tagName = matchedTag["name"]!.ToString();
+         string releaseUrl = ApiEndpoints.GetReleaseByTagUrl(tagName);
+-        var releaseResponse = await _httpClient.GetStringAsync(releaseUrl);
++        // [官方服务已停运] 原请求代码已注释：
++        // var releaseResponse = await _httpClient.GetStringAsync(releaseUrl);
++        var releaseResponse = "{}";
+         JObject releaseJson = JObject.Parse(releaseResponse);
+ 
+         JToken targetAsset = releaseJson["assets"]?.FirstOrDefault(a => a["name"]?.ToString().EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true);
+diff -ruN FufuLauncher_src/off_src/FufuLauncher.UnlockerIsland_official_83aa338/FufuLauncher.UnlockerIsland/Core/dllmain.cpp FufuLauncher_offline_src/FufuLauncher.UnlockerIsland_offline/FufuLauncher.UnlockerIsland/Core/dllmain.cpp
+--- FufuLauncher_src/off_src/FufuLauncher.UnlockerIsland_official_83aa338/FufuLauncher.UnlockerIsland/Core/dllmain.cpp	2026-12-20 12:31:25.000000000 +0800
++++ FufuLauncher_offline_src/FufuLauncher.UnlockerIsland_offline/FufuLauncher.UnlockerIsland/Core/dllmain.cpp	2026-12-30 13:06:47.043261000 +0800
+@@ -118,6 +118,10 @@
+ 
+ void DialogWorker()
+ {
++    // [官方服务已停运] 官方远程弹窗配置（https://fufu.skin/dialog.json）已停运，不再轮询该地址。
++    // 原轮询请求代码保留在下方（InternetOpenA / InternetOpenUrlA 两处请求行已注释）。
++    return;
++
+     std::string lastText = "";
+     while (true)
+     {
+@@ -126,14 +130,18 @@
+             break;
+         }
+ 
+-        HINTERNET hInternet = InternetOpenA("FufuLauncher Unlock/1.7.2.0", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
++        // [官方服务已停运] 原请求代码已注释：
++        // HINTERNET hInternet = InternetOpenA("FufuLauncher Unlock/1.7.2.0", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
++        HINTERNET hInternet = NULL;
+         if (hInternet)
+         {
+             DWORD timeout = 5000;
+             InternetSetOptionA(hInternet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(DWORD));
+ 
+-            HINTERNET hConnect = InternetOpenUrlA(hInternet, "https://fufu.skin/dialog.json", NULL, 0,
+-                                                  INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE, 0);
++            // [官方服务已停运] 原请求代码已注释：
++            // HINTERNET hConnect = InternetOpenUrlA(hInternet, "https://fufu.skin/dialog.json", NULL, 0,
++            //                                       INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE, 0);
++            HINTERNET hConnect = NULL;
+             if (hConnect)
+             {
+                 char buffer[1024];
+@@ -206,7 +214,8 @@
+     return lastWriteTime;
+ }
+ 
+-const char* AUTH_URL = "https://fufu.skin/Unlock.json";
++// [官方服务已停运] 原官方状态校验地址（已不再请求，CheckRemoteStatus 已提前返回 NET_ERROR）：
++// const char* AUTH_URL = "https://fufu.skin/Unlock.json";
+ 
+ namespace LicenseSystem
+ {
+@@ -425,16 +434,26 @@
+ 
+ AuthResult CheckRemoteStatus(const std::vector<uint32_t>& uidList)
+ {
++    // [官方服务已停运] 官方解锁状态/封禁校验（https://fufu.skin/Unlock.json）已停运，不再发起远程校验；
++    // 直接按“服务器不可达（NET_ERROR）”放行，不终止游戏进程，本地解锁功能照常使用。
++    // 原请求代码保留在下方（InternetOpenA / InternetOpenUrlA 两处请求行已注释）。
++    (void)uidList;
++    return AuthResult::NET_ERROR;
++
+     AuthResult result = AuthResult::NET_ERROR;
+-    HINTERNET hInternet = InternetOpenA("FufuLauncher Unlock/1.7.2.0", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
++    // [官方服务已停运] 原请求代码已注释：
++    // HINTERNET hInternet = InternetOpenA("FufuLauncher Unlock/1.7.2.0", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
++    HINTERNET hInternet = NULL;
+ 
+     if (hInternet)
+     {
+         DWORD timeout = 5000;
+         InternetSetOptionA(hInternet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof(DWORD));
+ 
+-        HINTERNET hConnect = InternetOpenUrlA(hInternet, AUTH_URL, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE,
+-                                              0);
++        // [官方服务已停运] 原请求代码已注释：
++        // HINTERNET hConnect = InternetOpenUrlA(hInternet, AUTH_URL, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE,
++        //                                       0);
++        HINTERNET hConnect = NULL;
+         if (hConnect)
+         {
+             char buffer[1024];
